@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "texzel-sr/contract/health.schema.json",
+  "title": "GET /health",
+  "description": "The reply of GET /health. `version` is the API version (2), not the package version. A new optional field is a minor change. A removed or renamed field is a major change.",
+  "type": "object",
+  "required": ["status", "version", "speech_model", "translate_model", "speakers_model", "active", "word_timing"],
+  "properties": {
+    "status": { "const": "ok" },
+    "version": { "const": 2 },
+    "speech_model": { "type": "string" },
+    "translate_model": { "type": "string" },
+    "speakers_model": { "type": "string" },
+    "active": { "type": "integer", "minimum": 0 },
+    "oom": { "type": "object" },
+    "devices": {
+      "type": "object",
+      "description": "Model name to the devices it can run on.",
+      "additionalProperties": { "type": "array", "items": { "enum": ["cpu", "gpu"] } }
+    },
+    "device": {
+      "type": "object",
+      "required": ["default", "choices", "models", "gpu_need_mb"],
+      "properties": {
+        "default": { "enum": ["auto", "cpu", "gpu"] },
+        "choices": { "type": "array", "items": { "type": "string" } },
+        "models": { "type": "object", "additionalProperties": { "type": "string" } },
+        "gpu_need_mb": { "type": "integer" },
+        "supported": { "type": "object" }
+      }
+    },
+    "word_timing": {
+      "type": "object",
+      "required": ["profile", "default", "modes", "mms_enabled", "mms_licence", "pad_ms"],
+      "properties": {
+        "profile": { "enum": ["auto", "cpu-english"] },
+        "default": { "type": "string" },
+        "modes": { "type": "array", "items": { "type": "string" } },
+        "mms_enabled": { "type": "boolean" },
+        "mms_licence": { "type": "string" },
+        "pad_ms": {
+          "type": "object",
+          "required": ["before", "after"],
+          "properties": { "before": { "type": "number" }, "after": { "type": "number" } }
+        }
+      }
+    }
+  }
+}

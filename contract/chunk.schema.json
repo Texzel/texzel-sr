@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "texzel-sr/contract/chunk.schema.json",
+  "title": "POST /v1/audio/transcriptions with response_format=json",
+  "description": "The reply for a short chunk. `words` is there only when the request has word_timestamps=1. The header X-Detected-Language carries the language and X-Routed-Model the model that answered.",
+  "type": "object",
+  "required": ["text"],
+  "properties": {
+    "text": { "type": "string" },
+    "words": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["word", "start", "end"],
+        "properties": {
+          "word": { "type": "string" },
+          "start": { "type": "number" },
+          "end": { "type": "number" },
+          "p": { "type": ["number", "null"] },
+          "est": { "type": "boolean" },
+          "lang": { "type": "string" },
+          "lang_unsure": { "type": "boolean" },
+          "timing_source": { "enum": ["ctc_self", "parakeet", "mms", "own", "estimated"] }
+        }
+      }
+    }
+  }
+}

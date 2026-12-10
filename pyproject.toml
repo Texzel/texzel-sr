@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "texzel-sr"
+version = "0.1.0"
+description = "A speech router: an OpenAI style speech API in front of llama-swap, with language routing, long recordings, translation and speaker turns."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Sajid Ahamed" }]
+keywords = ["speech", "asr", "whisper", "llama-swap", "router", "transcription", "openai-compatible"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
+dependencies = [
+    "texzel-trl>=0.1.0,<0.2",
+    "numpy",
+    "av",
+]
+
+[project.optional-dependencies]
+# The text language ID. Without it the router still runs, with that one check off (set TEXT_LID to lid.176.ftz).
+lid = ["fasttext-wheel"]
+
+[dependency-groups]
+dev = ["pytest>=8", "jsonschema>=4"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/texzel_sr"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]

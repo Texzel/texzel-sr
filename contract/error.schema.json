@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "texzel-sr/contract/error.schema.json",
+  "title": "An error reply",
+  "description": "Every error is JSON with an `error` message. A plugin guard may add a `code` (for example `waiting_for_gpu`). The statuses are 400 (bad input), 499 (cancelled), 500 (a model is down), 502 (an upstream failed), 503 (word_timing=mms is not installed, or no room on the card).",
+  "type": "object",
+  "required": ["error"],
+  "properties": {
+    "error": { "type": "string" },
+    "code": { "type": "string" }
+  }
+}

@@ -1,0 +1,28 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install Python
+        run: uv python install ${{ matrix.python-version }}
+      - name: Run the CI steps
+        # The tests run on the processor with no model loaded. They use recorded replies and fake upstream servers.
+        # Until texzel-trl is on PyPI, set UV_FIND_LINKS and PIP_FIND_LINKS to a folder that holds its wheel.
+        env:
+          UV_PYTHON: ${{ matrix.python-version }}
+          PYTHON: python${{ matrix.python-version }}
+          SCRUB_FLAGS: "--neutral"
+        run: bash tools/ci.sh

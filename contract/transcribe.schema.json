@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "texzel-sr/contract/transcribe.schema.json",
+  "title": "POST /v1/transcribe and POST /v1/enrich",
+  "description": "The reply for a whole recording. /v1/enrich answers the same shape, except that `duration` is the end of the last word.",
+  "type": "object",
+  "required": ["duration", "language", "text", "segments", "rendered", "translation", "speakers"],
+  "properties": {
+    "duration": { "type": "number", "minimum": 0 },
+    "language": { "type": "string" },
+    "text": { "type": "string" },
+    "segments": { "type": "array", "items": { "$ref": "#/$defs/segment" } },
+    "rendered": { "type": "object", "description": "Format name (txt, srt, vtt) to the rendered text.", "additionalProperties": { "type": "string" } },
+    "translation": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["language", "text", "segments", "rendered"],
+          "properties": {
+            "language": { "type": "string" },
+            "text": { "type": "string" },
+            "segments": { "type": "array", "items": { "$ref": "#/$defs/segment" } },
+            "rendered": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        }
+      ]
+    },
+    "speakers": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["count", "turns", "seconds"],
+          "properties": {
+            "count": { "type": "integer", "minimum": 0 },
+            "turns": { "type": "array", "items": { "type": "object", "required": ["start", "end", "speaker"] } },
+            "seconds": { "type": "number" }
+          }
+        }
+      ]
+    },
+    "languages": { "type": "object", "description": "Language code to the share of the words, biggest first.", "additionalProperties": { "type": "number" } }
+  },
+  "$defs": {
+    "word": {
+      "type": "object",
+      "required": ["start", "end", "text", "timing_source", "cut_start", "cut_end"],
+      "properties": {
+        "start": { "type": "number" },
+        "end": { "type": "number" },
+        "text": { "type": "string" },
+        "speaker": { "type": "string" },
+        "timing_source": { "enum": ["ctc_self", "parakeet", "mms", "own", "estimated"] },
+        "cut_start": { "type": "number" },
+        "cut_end": { "type": "number" }
+      }
+    },
+    "segment": {
+      "type": "object",
+      "required": ["start", "end", "text", "language", "words"],
+      "properties": {
+        "start": { "type": "number" },
+        "end": { "type": "number" },
+        "text": { "type": "string" },
+        "language": { "type": "string" },
+        "speaker": { "type": "string" },
+        "words": { "type": "array", "items": { "$ref": "#/$defs/word" } }
+      }
+    }
+  }
+}

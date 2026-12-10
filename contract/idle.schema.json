@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "texzel-sr/contract/idle.schema.json",
+  "title": "GET /idle",
+  "description": "Read only. Idle means no request in flight and no reason from a plugin.",
+  "type": "object",
+  "required": ["idle", "reasons", "active", "in_flight"],
+  "properties": {
+    "idle": { "type": "boolean" },
+    "reasons": { "type": "array", "items": { "type": "string" } },
+    "active": { "type": "integer", "minimum": 0 },
+    "in_flight": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "texzel-sr/contract/speakers.schema.json",
+  "title": "POST /v1/speakers",
+  "description": "The reply of the speaker turns service, passed through unchanged.",
+  "type": "object",
+  "required": ["turns", "count"],
+  "properties": {
+    "turns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["start", "end", "speaker"],
+        "properties": { "start": { "type": "number" }, "end": { "type": "number" }, "speaker": { "type": "string" } }
+      }
+    },
+    "count": { "type": "integer", "minimum": 0 },
+    "duration": { "type": "number" },
+    "seconds": { "type": "number" }
+  }
+}

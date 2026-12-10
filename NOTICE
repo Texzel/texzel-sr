@@ -5,6 +5,6 @@ texzel-sr is free software under the Apache License, Version 2.0. The full text 
 
 The tests use recorded model replies for short clips. One clip is from the FLEURS corpus (CC BY 4.0, Google). One is the public speech of a US president, which is in the public domain. See CREDITS.md.
 
-texzel-sr depends on texzel-trl (Apache-2.0). It ships no model. The models it can route to have their own licences, listed in README.md.
+texzel-sr depends on texzel-trl (Apache-2.0). It ships no model. The models it can route to have their own licences, listed in CREDITS.md.
 
 The name Texzel and the logo are not open licensed. Do not use them to name a product or a fork.

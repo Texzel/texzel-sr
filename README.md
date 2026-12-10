@@ -2,16 +2,34 @@
 
 A FastAPI server (run by uvicorn) that puts one OpenAI style speech-to-text API in front of several self-hosted models and chooses the model for each piece of audio by its language.
 
-Self-hosted speech-to-text models each have a strength. omniASR, Meta's open multilingual model, reads more than 1,600 languages but is weaker at English. Cohere Transcribe, Cohere's open model, reads English and Arabic well but not Tamil. texzel-sr takes audio on one API, sends each chunk (a piece of audio of at most 12 s) to the multilingual model first, has the English model read it again when the text is English or Arabic, repairs text written in the wrong script (writing system, such as Tamil written in Malayalam letters), and gives every word a start and end time. For a whole recording it also cuts the audio at pauses, asks a speaker model (pyannote) who spoke when, and asks a language model (Google's Gemma) for an English translation. It runs no model itself, so it must be paired with a server that serves the models: it calls them over HTTP through llama-swap, a proxy that starts and stops model servers on demand. In Texzel that server is [texzel-ms](https://github.com/Texzel/texzel-ms), the GPU model stack (coming soon); until then you supply your own (see "What the router calls"). It is for developers who host their own speech models and want one endpoint for their apps.
+**The problem.** Self-hosted speech-to-text models each have a strength:
+
+* **omniASR** (Meta's open multilingual model) reads more than 1,600 languages, but is weaker at English.
+* **Cohere Transcribe** (Cohere's open model) reads English and Arabic well, but not Tamil.
+
+Your apps should not have to know which model to call for which audio.
+
+**What texzel-sr does.** It takes audio on one API and, for each chunk (a piece of audio of at most 12 s):
+
+1. sends it to the multilingual model first;
+2. has the English model read it again when the text is English or Arabic;
+3. repairs text written in the wrong script (writing system), such as Tamil written in Malayalam letters;
+4. gives every word a start and end time.
+
+For a whole recording it also cuts the audio at pauses, asks a speaker model (pyannote) who spoke when, and asks a language model (Google's Gemma) for an English translation.
+
+**What it needs.** texzel-sr runs no model itself. It calls the models over HTTP through llama-swap, a proxy that starts and stops model servers on demand. In Texzel that model server is [texzel-ms](https://github.com/Texzel/texzel-ms), the GPU model stack (coming soon); until then you supply your own (see "What the router calls").
+
+**Who it is for.** Developers who host their own speech models and want one endpoint for their apps.
 
 ## Highlights
 
-* **One API, the OpenAI form.** `POST /v1/audio/transcriptions` takes the same multipart fields as OpenAI's transcription API. The router picks the model; the reply headers say which language it saw (`X-Detected-Language`) and which model answered (`X-Routed-Model`).
-* **No language hint needed.** omniASR reads every chunk first. Text that is mostly Latin letters and that fastText (a small text language identifier) reads as English goes to Cohere Transcribe, and so does text that fastText reads as Arabic. Through the router on public test clips (2026-12-09, one RTX 3060 12 GB), the character error rate (CER) was 1.7% for English and 2.9% for Arabic (see Performance).
-* **A time on every word.** By default each word is timed by forced alignment: the final text is fitted onto omniASR's scores for each 20 ms of audio. This works for any text omniASR can write, English included. Each word also carries `cut_start` and `cut_end`, its time with 40 ms of padding before and 80 ms after, for cutting audio without clipping it.
-* **Whole recordings in one call.** `POST /v1/transcribe` returns text, timed segments, txt, srt and vtt, and on request speaker turns and an English translation. `POST /v1/enrich` adds speakers and translation later without reading the audio again.
-* **Script repair.** Tamil that a model wrote in Malayalam, Telugu or Kannada letters is rewritten in Tamil script with [texzel-trl](https://github.com/Texzel/texzel-trl) when the caller says the speaker uses Tamil. A chunk in a script the rest of the recording does not use is read again with only the recording's scripts allowed.
-* **A full GPU is not a lost job.** In a whole recording, a stage that runs out of GPU memory is retried after a wait, then moved to a smaller setting or model and then to the CPU (built in for speaker turns; for speech and translation when you name the fallback models). When nothing fits, the reply is HTTP 503 with `retry_after_s`. A read that failed is never answered as an empty transcript with HTTP 200.
+* **One API, the OpenAI form.** `POST /v1/audio/transcriptions` takes the same fields as OpenAI's transcription API. Headers say which language was seen (`X-Detected-Language`) and which model answered (`X-Routed-Model`).
+* **No language hint needed.** Every chunk is read by omniASR first; English and Arabic text is read again by Cohere Transcribe. Measured CER (character error rate) through the router: 1.7% English, 2.9% Arabic (2026-12-09, RTX 3060 12 GB, see Performance).
+* **A time on every word.** Forced alignment on omniASR's 20 ms frames, for every language. Each word also has padded cut points for editing audio.
+* **Whole recordings in one call.** `POST /v1/transcribe` returns text, timed segments, txt, srt and vtt, plus speaker turns and an English translation on request.
+* **Script repair.** Tamil written in Malayalam, Telugu or Kannada letters is rewritten in Tamil script with [texzel-trl](https://github.com/Texzel/texzel-trl).
+* **A full GPU is not a lost job.** Retry, then a smaller model, then the CPU, then HTTP 503 with `retry_after_s`. A failed read is never answered as an empty 200.
 * **Documented contract.** Each reply shape is a JSON Schema in `contract/`. The OpenAPI page is at `/docs`. The test suite runs with no model and no GPU.
 
 ## Quick start
@@ -73,7 +91,16 @@ TEXT_LID=/path/to/lid.176.ftz python -m texzel_sr --port 8099
 
 ## How it works
 
-Some terms first. A **script** is a writing system (Latin, Tamil, Arabic), not a language: Urdu and Arabic share one script. **CTC** (connectionist temporal classification) is a kind of speech model that scores every symbol for every 20 ms frame of audio; omniASR is one. **Forced alignment** fits a known text onto those frame scores to find where each word starts and ends. **VAD** (voice activity detection) finds the stretches of audio that hold speech. **Diarization** finds who spoke when; its result is a list of speaker turns. **CER** and **WER** are character and word error rates: the share of characters or words that are wrong, so lower is better.
+Some terms first:
+
+| Term | Meaning |
+|---|---|
+| **Script** | A writing system (Latin, Tamil, Arabic), not a language. Urdu and Arabic share one script. |
+| **CTC** | Connectionist temporal classification: a kind of speech model that scores every symbol for every 20 ms frame of audio. omniASR is one. |
+| **Forced alignment** | Fitting a known text onto those frame scores to find where each word starts and ends. |
+| **VAD** | Voice activity detection: finding the stretches of audio that hold speech. |
+| **Diarization** | Finding who spoke when. The result is a list of speaker turns. |
+| **CER, WER** | Character and word error rates: the share of characters or words that are wrong. Lower is better. |
 
 ### System design
 
@@ -182,7 +209,12 @@ flowchart TD
 ```
 
 * Language detection works on the text, not the audio: the script of the letters omniASR wrote, plus fastText (a small text language identifier, `TEXT_LID`) for Latin and Arabic text.
-* Latin text that fastText reads as another language, with a score under 0.6: Cohere reads the chunk too. Its text is taken only when fastText reads it as English at 0.8 or more, it has at least 3 words, and Cohere's mean confidence over the pieces of text (tokens) it wrote is 0.8 or more. Otherwise omniASR's text stays. This keeps French, Malay or Tagalog from being forced into English, and keeps Cohere from writing English over Sinhala.
+* Latin text that fastText reads as another language, with a score under 0.6 (unsure): Cohere reads the chunk too. Its text is taken only when all three hold:
+  * fastText reads Cohere's text as English at 0.8 or more;
+  * it has at least 3 words;
+  * Cohere's mean confidence over the tokens (pieces of text) it wrote is 0.8 or more.
+
+  Otherwise omniASR's text stays. This keeps French, Malay or Tagalog from being forced into English, and keeps Cohere from writing English over Sinhala.
 * omniASR heard nothing: Cohere tries (quiet English). When words were asked for and Cohere is not confident, the chunk is answered as empty with `X-Routed-Model: dropped`, so a breath does not become "Thank you."
 * The reply says what was decided: `X-Detected-Language` names the language, `X-Routed-Model` the model whose text was kept, and each word and line carries a language label.
 
@@ -377,7 +409,13 @@ flowchart LR
     C --> OK
 ```
 
-* **Out of GPU memory.** The chunk routes answer 503 at once, so the caller decides when to try again. In a whole recording each stage climbs a ladder: retry after 10 s, then a smaller setting or model, then the CPU, then 503. Speaker turns step down by themselves (embedding batches of 4, then 1, then the CPU). Speech and translation take the smaller and CPU steps only when `ASR_SMALLER_MODEL`, `ASR_CPU_MODEL`, `TRANSLATE_SMALLER_MODEL` or `TRANSLATE_CPU_MODEL` name a model; otherwise they go from the retry to 503. Chunks already read are kept. `ladder` in the reply names the step each stage ended on; `degraded: true` means a smaller model or the CPU was used. Three out of memory errors on one stage within an hour set `fits: false` under `oom` in `/health`.
+* **Out of GPU memory.**
+  * The chunk routes answer 503 at once, so the caller decides when to try again.
+  * In a whole recording each stage climbs the ladder above: retry after 10 s, then a smaller setting or model, then the CPU, then 503. Chunks already read are kept.
+  * Speaker turns step down by themselves (embedding batches of 4, then 1, then the CPU).
+  * Speech and translation take the smaller and CPU steps only when `ASR_SMALLER_MODEL`, `ASR_CPU_MODEL`, `TRANSLATE_SMALLER_MODEL` or `TRANSLATE_CPU_MODEL` name a model. Otherwise they go from the retry straight to 503.
+  * In the reply, `ladder` names the step each stage ended on, and `degraded: true` means a smaller model or the CPU was used.
+  * Three out of memory errors on one stage within an hour set `fits: false` under `oom` in `/health`.
 * **Services that are down.** VAD down: an energy gate finds the speech. A dropped connection on a chunk or translation call is retried twice. A translation reply that loses its shape is split in halves and asked again.
 * **No fastText** (`TEXT_LID` unset): Latin text always counts as English, the Arabic route is off, and language labels in scripts that several languages share (Arabic, Cyrillic, Devanagari, Latin) are marked `lang_unsure`.
 * **Unknown routes.** Any `GET` to an unknown path answers 200 `{"status":"ok"}`, as older health checks expect. An unknown `POST` or `DELETE` is 404.
@@ -413,7 +451,12 @@ Tamil reads 8.5% here because these requests sent no `prefer_scripts`, so the Ta
 | Words in a wrong script, mixes | 24.1% | 1.7% |
 | Wall time, 30 minute recording, warm | 73.7 s | 102.4 s |
 
-**One stage at a time, 2026-11-24** (`ROUTER_STAGED=1`, Cohere Transcribe 1). A 30 minute recording with speakers and translation took 203.5 s with a GPU memory peak of 5,401 MiB, against 197.0 s and 10,913 MiB with every model loaded together. The cost is on short files: a 20 s memo with speakers and translation, repeated with the models warm, took 30.7 to 36.8 s staged against 3.5 s with every model loaded, because each stage loads its model again.
+**One stage at a time, 2026-11-24** (`ROUTER_STAGED=1`, Cohere Transcribe 1). Staging loads one model at a time, which saves GPU memory but costs time on short files, because each stage loads its model again:
+
+| Recording | Staged | Every model loaded together |
+|---|---|---|
+| 30 min, with speakers and translation | 203.5 s, GPU peak 5,401 MiB | 197.0 s, GPU peak 10,913 MiB |
+| 20 s memo, with speakers and translation, models warm | 30.7 to 36.8 s | 3.5 s |
 
 ## Plugins
 
@@ -563,7 +606,16 @@ uv run pytest -q
 SCRUB_FLAGS=--neutral CI_PREINSTALL="git+https://github.com/Texzel/texzel-trl@v0.1.0" bash tools/ci.sh
 ```
 
-Both need [uv](https://docs.astral.sh/uv/) and network access. `uv run` takes texzel-trl from its release tag (`[tool.uv.sources]` in `pyproject.toml`). The tests replace llama-swap and the models with small local HTTP servers and recorded model replies, so they need no GPU. `tools/ci.sh` runs the tests, the scrub check (no secrets or private paths in tracked files), the vendor check, and a build of the wheel installed in a clean virtual environment.
+Both need [uv](https://docs.astral.sh/uv/) and network access. `uv run` takes texzel-trl from its release tag (`[tool.uv.sources]` in `pyproject.toml`).
+
+The tests need no GPU: they replace llama-swap and the models with small local HTTP servers and recorded model replies.
+
+`tools/ci.sh` runs, in order:
+
+1. the tests;
+2. the scrub check (no secrets or private paths in tracked files);
+3. the vendor check;
+4. a build of the wheel, installed in a clean virtual environment.
 
 ## Versioning, licence, credits, contributing
 

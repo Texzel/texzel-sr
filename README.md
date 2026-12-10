@@ -75,31 +75,67 @@ TEXT_LID=/path/to/lid.176.ftz python -m texzel_sr --port 8099
 
 Some terms first. A **script** is a writing system (Latin, Tamil, Arabic), not a language: Urdu and Arabic share one script. **CTC** (connectionist temporal classification) is a kind of speech model that scores every symbol for every 20 ms frame of audio; omniASR is one. **Forced alignment** fits a known text onto those frame scores to find where each word starts and ends. **VAD** (voice activity detection) finds the stretches of audio that hold speech. **Diarization** finds who spoke when; its result is a list of speaker turns. **CER** and **WER** are character and word error rates: the share of characters or words that are wrong, so lower is better.
 
-**A chunk** (`/v1/audio/transcriptions`):
+A whole recording goes through these stages. A single chunk sent to `/v1/audio/transcriptions` goes through stages 2 to 4 only.
+
+```
+recording ──▶ 1 chunking ──▶ 2 language detection and routing ──▶ 3 script repair ──▶ 4 word alignment
+                                                                                          │
+              7 translation ◀── 6 speaker turns ◀── 5 second look and segments ◀──────────┘
+```
+
+### 1. Chunking
+
+Speech models read short pieces of audio best, and short pieces can run in parallel, so a recording is cut into chunks first.
+
+* The file is decoded to 16 kHz mono with PyAV.
+* Silero VAD (a small open VAD model, served as `preprocess`) finds the speech, 120 s of audio at a time. If that service does not answer, an energy gate is used instead: a loudness threshold set from the file's own quiet and loud parts.
+* Speech is cut into chunks of at most 12 s (`CHUNK_SECONDS`). A pause longer than 0.45 s always ends a chunk, because that is where speakers, and often languages, change. Silence between chunks is never sent to a model.
+* The chunks go through the router's own chunk route, 3 at a time (`ASR_WORKERS`).
+
+### 2. Language detection and routing
+
+The router does not need a language hint. It reads the chunk once with a model that knows every language, looks at the text, and decides whether a specialist should read it again.
 
 ```
 chunk ──▶ omniASR CTC (any language)
             ├─ mostly Latin letters, fastText says English ──▶ Cohere Transcribe, told "en"
             ├─ 90%+ Arabic letters, fastText says Arabic  ──▶ Cohere Transcribe, told "ar"
             └─ anything else: keep omniASR's text
-                  ──▶ script repair ──▶ word times ──▶ a language label per word and per line
 ```
 
+* Language detection works on the text, not the audio: the script of the letters omniASR wrote, plus fastText (a small text language identifier, `TEXT_LID`) for Latin and Arabic text.
 * Latin text that fastText reads as another language, with a score under 0.6: Cohere reads the chunk too. Its text is taken only when fastText reads it as English at 0.8 or more, it has at least 3 words, and Cohere's mean confidence over the pieces of text (tokens) it wrote is 0.8 or more. Otherwise omniASR's text stays. This keeps French, Malay or Tagalog from being forced into English, and keeps Cohere from writing English over Sinhala.
 * omniASR heard nothing: Cohere tries (quiet English). When words were asked for and Cohere is not confident, the chunk is answered as empty with `X-Routed-Model: dropped`, so a breath does not become "Thank you."
-* Script repair: digits that omniASR puts inside words of Indian and Sri Lankan scripts (Tamil, Sinhala, Devanagari and the like) are removed. When `prefer_scripts` includes `TAMIL`, Malayalam, Telugu and Kannada letters are rewritten as Tamil, unless 3 of the last 8 chunks (within 90 s) were in that script.
-* Word times: the router makes one more call to omniASR for its frame scores and aligns the final text on them (`timing_source: "ctc_self"`). If the speech engine behind omniASR lists `logits_topk` in its `/health` features, the router asks only for the 64 best symbols per frame: the recorded reply in the tests is under 1 MB, against 46 MB for the full scores of the same 10 s clip.
+* The reply says what was decided: `X-Detected-Language` names the language, `X-Routed-Model` the model whose text was kept, and each word and line carries a language label.
 
-**A whole recording** (`/v1/transcribe`):
+### 3. Script repair
 
-1. Decode the file to 16 kHz mono with PyAV.
-2. Find speech with Silero VAD (a small open VAD model, served as `preprocess`), 120 s of audio at a time. If that service does not answer, an energy gate is used: a loudness threshold set from the file's own quiet and loud parts.
-3. Cut chunks of at most 12 s. A pause longer than 0.45 s always ends a chunk, because that is where speakers, and often languages, change.
-4. Send each chunk through the router's own chunk route, 3 at a time.
-5. Second look: work out which scripts the recording uses, and read again the chunks whose text does not fit (for example Sinhala speech written in Devanagari, the script of Hindi), with only those scripts allowed.
-6. Group the words into segments at a sentence end, a pause over 1 s, a change of speaker or language, or after 15 s.
-7. On request, get speaker turns from the `speakers` model (pyannote) and give each word the speaker whose turn overlaps it most.
-8. On request, translate the segments that are not English with the translation model (Gemma). If most of the recording is English, the translation is a copy and the model is not called.
+A model can write the right sounds in the wrong script. The router fixes the common cases.
+
+* Digits that omniASR puts inside words of Indian and Sri Lankan scripts (Tamil, Sinhala, Devanagari and the like) are removed.
+* When `prefer_scripts` includes `TAMIL`, Malayalam, Telugu and Kannada letters are rewritten as Tamil with [texzel-trl](https://github.com/Texzel/texzel-trl), unless 3 of the last 8 chunks (within 90 s) were in that script, which means the speaker really uses it.
+
+### 4. Word alignment
+
+Each word gets a start and end time, so an editor can cut the audio exactly at a word.
+
+* The router makes one more call to omniASR for its frame scores and fits the final text onto them with forced alignment (`timing_source: "ctc_self"`). This works for any text omniASR can write, including the English text Cohere wrote, because the alignment only needs the letters.
+* Each word also gets `cut_start` and `cut_end`: the word padded 40 ms before and 80 ms after, shortened so that two cuts never overlap, so a cut does not clip the first or last sound.
+* If the speech engine behind omniASR lists `logits_topk` in its `/health` features, the router asks only for the 64 best symbols per frame: the recorded reply in the tests is under 1 MB, against 46 MB for the full scores of the same 10 s clip.
+* `word_timing=mms` uses Meta's MMS aligner instead (a separate model, non-commercial licence, off by default). `word_timing=off` skips this stage.
+
+### 5. Second look and segments
+
+* After all chunks are read, the router works out which scripts the recording uses and reads again the chunks whose text does not fit (for example Sinhala speech written in Devanagari, the script of Hindi), with only those scripts allowed.
+* Words are grouped into segments at a sentence end, a pause over 1 s, a change of speaker or language, or after 15 s.
+
+### 6. Speaker turns (on request)
+
+The `speakers` model (pyannote, diarization) returns who spoke when. Each word takes the speaker whose turn overlaps it most; a word in no turn takes the nearest turn.
+
+### 7. Translation (on request)
+
+Segments that are not English are translated by the translation model (Gemma). If most of the recording is English, the translation is a copy and the model is not called.
 
 ## API
 

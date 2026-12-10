@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 
 from texzel_sr import longform  # noqa: E402
-from texzel_sr import router  # noqa: E402
+from appserver import AppServer  # noqa: E402
 
 REAL_DECODE = longform.decode
 RATE = 16000
@@ -136,9 +136,8 @@ def stack(monkeypatch):
 @pytest.fixture
 def front():
     """The real router handler on its own port."""
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), router.H)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{httpd.server_address[1]}"
+    httpd = AppServer()
+    yield httpd.url
     httpd.shutdown()
 
 

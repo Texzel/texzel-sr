@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "texzel-sr"
-version = "0.1.0"
+version = "0.2.0"
 description = "A speech router: an OpenAI style speech API in front of llama-swap, with language routing, long recordings, translation and speaker turns."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -22,6 +22,9 @@ dependencies = [
     "texzel-trl>=0.1.0,<0.2",
     "numpy",
     "av",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "python-multipart>=0.0.12",
 ]
 
 [project.optional-dependencies]
@@ -33,6 +36,9 @@ dev = ["pytest>=8", "jsonschema>=4"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/texzel_sr"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"contract" = "texzel_sr/contract"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

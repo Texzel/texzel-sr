@@ -5,5 +5,5 @@ Start it with `python -m texzel_sr --port 8099`. The modules are `router` (the H
 `device` (CPU or GPU for Parakeet), `gpuchunks` and `plugins` (hooks for one site).
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 API_VERSION = 2   # the `version` field of GET /health

@@ -39,11 +39,13 @@ import urllib.request
 import uuid
 import wave
 from concurrent.futures import ThreadPoolExecutor
-from email.parser import BytesParser
-from email.policy import HTTP
 from pathlib import Path
 
 import numpy as np
+try:
+    from python_multipart.multipart import MultipartParser, parse_options_header   # python-multipart 0.0.13 and later
+except ImportError:
+    from multipart.multipart import MultipartParser, parse_options_header   # 0.0.12 and earlier
 
 import texzel_trl as transliterate  # Malayalam, Telugu and Kannada letters to Tamil letters (the texzel-trl package)
 from . import align  # WP-O7 word timing (timing_source, the cut pad)
@@ -179,13 +181,43 @@ def post(url, body, ctype, timeout, retries=0, headers=None):
 
 def parse_form(ctype, body):
     """([(name, text)], (name, filename, content type, bytes) or None) from a multipart body."""
-    msg = BytesParser(policy=HTTP).parsebytes(b"Content-Type: " + ctype.encode() + b"\r\n\r\n" + body)
     fields, file = [], None
-    for part in msg.iter_parts():
-        name = part.get_param("name", header="content-disposition")
-        data = part.get_payload(decode=True) or b""
-        if part.get_filename() is not None:
-            file = (name, part.get_filename(), part.get_content_type(), data)
+    boundary = parse_options_header(ctype.encode("latin-1", "replace"))[1].get(b"boundary")
+    if not boundary:
+        return fields, file
+    parts, cur = [], {}
+
+    def begin():
+        cur.clear()
+        cur.update(headers={}, data=bytearray(), field=b"")
+
+    def header_field(data, start, end):
+        cur["field"] += data[start:end]
+
+    def header_value(data, start, end):
+        name = cur["field"].lower()
+        cur["headers"][name] = cur["headers"].get(name, b"") + data[start:end]
+
+    def header_end():
+        cur["field"] = b""
+
+    def part_data(data, start, end):
+        cur["data"] += data[start:end]
+
+    parser = MultipartParser(boundary, {"on_part_begin": begin, "on_header_field": header_field, "on_header_value": header_value,
+                                        "on_header_end": header_end, "on_part_data": part_data,
+                                        "on_part_end": lambda: parts.append((dict(cur["headers"]), bytes(cur["data"])))})
+    try:
+        parser.write(body)
+        parser.finalize()
+    except Exception:   # a body that is not multipart has no fields and no file, as before
+        return [], None
+    for headers, data in parts:
+        params = parse_options_header(headers.get(b"content-disposition", b""))[1]
+        name, fname = params.get(b"name", b"").decode("utf-8", "replace"), params.get(b"filename")
+        if fname is not None:
+            kind = headers.get(b"content-type", b"text/plain").split(b";")[0].strip().lower().decode("latin-1")
+            file = (name, fname.decode("utf-8", "replace"), kind, data)
         else:
             fields.append((name, data.decode("utf-8", "replace")))
     return fields, file

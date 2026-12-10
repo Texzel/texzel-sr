@@ -9,6 +9,7 @@ import urllib.request
 
 import pytest
 
+from appserver import AppServer  # noqa: E402
 from texzel_sr import router  # noqa: E402
 
 TAMIL = "இன்று காலை நான் கடைக்கு போனேன்"
@@ -89,16 +90,15 @@ class Swap(http.server.BaseHTTPRequestHandler):
 @pytest.fixture
 def stack(monkeypatch):
     swap = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Swap)
-    front = http.server.ThreadingHTTPServer(("127.0.0.1", 0), router.H)
-    for s in (swap, front):
-        threading.Thread(target=s.serve_forever, daemon=True).start()
+    front = AppServer()
+    threading.Thread(target=swap.serve_forever, daemon=True).start()
     monkeypatch.setattr(router, "SWAP", f"http://127.0.0.1:{swap.server_address[1]}")
     monkeypatch.setattr(router, "ftlid", None)
     monkeypatch.setattr(router, "_recent", [])
     Swap.replies, Swap.seen = {}, []
-    yield f"http://127.0.0.1:{front.server_address[1]}", Swap
-    for s in (swap, front):
-        s.shutdown()
+    yield front.url, Swap
+    swap.shutdown()
+    front.shutdown()
 
 
 def ask(base, words=True, path="/v1/audio/transcriptions", extra=()):

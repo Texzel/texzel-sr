@@ -47,8 +47,10 @@ Install both packages from their GitHub release tags:
 
 ```
 pip install "texzel-trl @ git+https://github.com/Texzel/texzel-trl.git@v0.1.0" \
-            "texzel-sr @ git+https://github.com/Texzel/texzel-sr.git@v0.1.0"
+            "texzel-sr @ git+https://github.com/Texzel/texzel-sr.git@v0.2.0"
 ```
+
+Since 0.2.0 the router is a FastAPI app served by uvicorn. The install adds `fastapi`, `uvicorn[standard]` and `python-multipart`.
 
 For the English check, also install fastText and download its `lid.176.ftz` file:
 

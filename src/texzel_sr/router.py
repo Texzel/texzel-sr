@@ -14,13 +14,10 @@ scripts that several languages share). The router needs no language hint and no 
 optional dependency is fastText (set TEXT_LID to the path of lid.176.ftz; without it the text language ID is off).
 
 Endpoints: POST /v1/audio/transcriptions (OpenAI), POST /inference (whisper.cpp,
-used by the OpenWhispr meeting wrapper), GET /health.
+used by the OpenWhispr meeting wrapper), GET /health. The FastAPI app that serves them is in app.py.
 """
 import base64, io, json, math, os, struct, sys, time, traceback, urllib.error, urllib.request, uuid
 import numpy as np
-from email.parser import BytesParser
-from email.policy import HTTP
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SWAP = os.environ.get("SWAP_URL", "http://127.0.0.1:8090")
 OTHER_MODEL = os.environ.get("OTHER_MODEL", "omniasr")
@@ -993,17 +990,7 @@ def route_line(headers, path, lang, text, model, latin, lid):
 
 
 def parse_multipart(ctype, body):
-    msg = BytesParser(policy=HTTP).parsebytes(b"Content-Type: " + ctype.encode() + b"\r\n\r\n" + body)
-    fields, file = [], None
-    for part in msg.iter_parts():
-        name = part.get_param("name", header="content-disposition")
-        fname = part.get_filename()
-        data = part.get_payload(decode=True) or b""
-        if fname is not None:
-            file = (name, fname, part.get_content_type(), data)
-        else:
-            fields.append((name, data.decode("utf-8", "replace")))
-    return fields, file
+    return longform.parse_form(ctype, body)   # python-multipart
 
 
 def build_multipart(fields, file):
@@ -1017,32 +1004,35 @@ def build_multipart(fields, file):
     return f"multipart/form-data; boundary={b}", out.getvalue()
 
 
-class H(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
+class Exchange:
+    """One request and its reply. The routes (see app below) build one and call run(); the handler code below is the one the
+    http.server version had, and it answers through send(), which keeps the reply for the route to return."""
 
     replied = False
 
+    def __init__(self, path, headers, body=b""):
+        self.path, self.headers, self.body = path, headers, body
+        self.reply = None   # (code, body, content type, extra headers)
+
     def send(self, code, body, ctype="application/json", extra=None):
         self.replied = True
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        for k, v in (extra or {}).items():
-            self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(body)
+        self.reply = (code, body, ctype, extra or {})
 
-    def do_GET(self):
-        if not longform.serve(self, "GET", self.path.split("?")[0].rstrip("/")):
-            self.send(200, b'{"status":"ok"}')
-
-    def do_DELETE(self):   # DELETE /v1/lease/<id>: end a GPU lease
-        if not longform.serve(self, "DELETE", self.path.split("?")[0].rstrip("/")):
-            self.send(404, b'{"error":"not found"}')
+    def run(self, method):
+        """Answer the request: the (code, body, content type, headers) of the reply. Blocking, so a route calls it in a thread."""
+        route = self.path.split("?")[0].rstrip("/")
+        if method == "GET":
+            if not longform.serve(self, "GET", route):
+                self.send(200, b'{"status":"ok"}')
+        elif method == "DELETE":   # DELETE /v1/lease/<id>: end a GPU lease
+            if not longform.serve(self, "DELETE", route):
+                self.send(404, b'{"error":"not found"}')
+        else:
+            self.do_POST()
+        return self.reply
 
     def do_POST(self):
-        """Whatever goes wrong inside a request is answered with a 500 and logged. An exception that leaves this method
-        kills the handler thread and closes the socket with no reply, which the caller sees as RemoteDisconnected."""
+        """Whatever goes wrong inside a request is answered with a 500 and logged, never left without a reply."""
         try:
             if self.path.split("?")[0].rstrip("/") in ("/v1/audio/transcriptions", "/inference"):
                 with longform.chunk_in_flight():   # counted for GET /idle
@@ -1056,7 +1046,7 @@ class H(BaseHTTPRequestHandler):
 
     def handle_post(self):
         path = self.path.split("?")[0].rstrip("/")
-        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        body = self.body
         ctype = self.headers.get("Content-Type", "")
         if longform.serve(self, "POST", path, ctype, body):   # /v1/transcribe, /v1/speakers, /v1/jobs/<id>/cancel
             return
@@ -1291,13 +1281,11 @@ class H(BaseHTTPRequestHandler):
         route_line(heard, path, lang, text, target, prob, tp)
         self.send(code, data, rct, routed(lang, target))
 
-    def log_message(self, *a):
-        pass
-
-
 def main():
+    import uvicorn
+    from .app import app
     plugins.load_from_env()
     if not ftlid:
         log("TEXT_LID is not set or the file is missing: the text language ID is off")
     log(f"texzel-sr {HOST}:{PORT} en->{EN_MODEL} other->{OTHER_MODEL}")
-    ThreadingHTTPServer((HOST, PORT), H).serve_forever()
+    uvicorn.run(app, host=HOST, port=PORT, log_level="warning", access_log=False)

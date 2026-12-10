@@ -25,5 +25,5 @@ jobs:
           UV_PYTHON: ${{ matrix.python-version }}
           PYTHON: python${{ matrix.python-version }}
           SCRUB_FLAGS: "--neutral"
-          CI_PREINSTALL: "texzel-trl @ git+https://github.com/Texzel/texzel-trl@v0.1.0"
+          CI_PREINSTALL: "git+https://github.com/Texzel/texzel-trl@v0.1.0"
         run: bash tools/ci.sh

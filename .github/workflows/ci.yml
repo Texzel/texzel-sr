@@ -20,9 +20,10 @@ jobs:
         run: uv python install ${{ matrix.python-version }}
       - name: Run the CI steps
         # The tests run on the processor with no model loaded. They use recorded replies and fake upstream servers.
-        # Until texzel-trl is on PyPI, set UV_FIND_LINKS and PIP_FIND_LINKS to a folder that holds its wheel.
+        # texzel-trl is not on PyPI yet: uv takes it from [tool.uv.sources], the clean install from CI_PREINSTALL.
         env:
           UV_PYTHON: ${{ matrix.python-version }}
           PYTHON: python${{ matrix.python-version }}
           SCRUB_FLAGS: "--neutral"
+          CI_PREINSTALL: "texzel-trl @ git+https://github.com/Texzel/texzel-trl@v0.1.0"
         run: bash tools/ci.sh

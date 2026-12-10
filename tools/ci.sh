@@ -31,6 +31,7 @@ out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 uv build --quiet --wheel --out-dir "$out/dist"
 "${PYTHON:-python3}" -m venv "$out/venv"
+if [ -n "${CI_PREINSTALL:-}" ]; then "$out/venv/bin/pip" install --quiet $CI_PREINSTALL; fi   # dependencies that are not on PyPI yet
 "$out/venv/bin/pip" install --quiet "$out"/dist/*.whl
 "$out/venv/bin/python" -I -c "import ${import_name}; print('imported', '${import_name}', 'from', ${import_name}.__file__)"
 

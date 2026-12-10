@@ -75,12 +75,70 @@ TEXT_LID=/path/to/lid.176.ftz python -m texzel_sr --port 8099
 
 Some terms first. A **script** is a writing system (Latin, Tamil, Arabic), not a language: Urdu and Arabic share one script. **CTC** (connectionist temporal classification) is a kind of speech model that scores every symbol for every 20 ms frame of audio; omniASR is one. **Forced alignment** fits a known text onto those frame scores to find where each word starts and ends. **VAD** (voice activity detection) finds the stretches of audio that hold speech. **Diarization** finds who spoke when; its result is a list of speaker turns. **CER** and **WER** are character and word error rates: the share of characters or words that are wrong, so lower is better.
 
+### System design
+
+texzel-sr holds no model. It is a FastAPI app between your clients and a model server (llama-swap), which starts and stops the models on the GPU or CPU as they are asked for. Every model call is plain HTTP to llama-swap by model name.
+
+```mermaid
+flowchart LR
+    subgraph Clients
+        A[Texzel server]
+        B[Any OpenAI style client]
+    end
+    subgraph SR["texzel-sr (FastAPI, uvicorn)"]
+        R[Routes: chunk, whole recording, enrich, speakers, cancel, idle, health]
+        P[Pipeline: chunking, routing, script repair, alignment, segments]
+        T[texzel-trl]
+        G[Plugins: extra routes, idle reasons, job guard]
+        R --> P
+        P --> T
+        G -.-> R
+    end
+    subgraph MS["Model server (llama-swap)"]
+        VAD["preprocess: Silero VAD"]
+        O["omniasr: omniASR CTC, any language"]
+        C["cohere: Cohere Transcribe, English and Arabic"]
+        PK["parakeet: English on CPU"]
+        SP["speakers: pyannote"]
+        TR["translate: Gemma"]
+    end
+    A -->|HTTP| R
+    B -->|HTTP| R
+    P -->|HTTP by model name| VAD
+    P --> O
+    P --> C
+    P --> PK
+    P --> SP
+    P --> TR
+```
+
+### The pipeline
+
 A whole recording goes through these stages. A single chunk sent to `/v1/audio/transcriptions` goes through stages 2 to 4 only.
 
-```
-recording ──▶ 1 chunking ──▶ 2 language detection and routing ──▶ 3 script repair ──▶ 4 word alignment
-                                                                                          │
-              7 translation ◀── 6 speaker turns ◀── 5 second look and segments ◀──────────┘
+```mermaid
+flowchart TD
+    IN[Audio file] --> D[Decode to 16 kHz mono]
+    D --> S1
+    subgraph S1["1. Chunking"]
+        V{Silero VAD answers?}
+        V -->|yes| VS[Speech regions from VAD]
+        V -->|no| EG[Energy gate]
+        VS --> CU[Cut chunks: at most 12 s, break at pauses over 0.45 s]
+        EG --> CU
+    end
+    CU -->|3 chunks at a time| S2
+    subgraph S2["2 to 4. Per chunk"]
+        L[Language detection and routing] --> SR2[Script repair] --> AL[Word alignment]
+    end
+    S2 --> S5["5. Second look: re-read chunks in the wrong script, then build segments"]
+    S5 --> Q1{Speakers asked for?}
+    Q1 -->|yes| S6["6. Speaker turns, each word gets a speaker"]
+    Q1 -->|no| Q2
+    S6 --> Q2{Translation asked for?}
+    Q2 -->|yes, and not mostly English| S7["7. Translate segments"]
+    Q2 -->|no| OUT
+    S7 --> OUT[Reply: text, segments, words, txt, srt, vtt]
 ```
 
 ### 1. Chunking
@@ -96,11 +154,31 @@ Speech models read short pieces of audio best, and short pieces can run in paral
 
 The router does not need a language hint. It reads the chunk once with a model that knows every language, looks at the text, and decides whether a specialist should read it again.
 
-```
-chunk ──▶ omniASR CTC (any language)
-            ├─ mostly Latin letters, fastText says English ──▶ Cohere Transcribe, told "en"
-            ├─ 90%+ Arabic letters, fastText says Arabic  ──▶ Cohere Transcribe, told "ar"
-            └─ anything else: keep omniASR's text
+```mermaid
+flowchart TD
+    C[Chunk] --> O[omniASR CTC reads it, any language]
+    O -->|read failed| ER[502 asr_failed, retry_after_s]
+    O --> N{"Caller's sound tags say music or noise?"}
+    N -->|yes| DR
+    N -->|no| E{Any text?}
+    E -->|no| Q[Cohere tries: quiet English]
+    Q --> QC{Confident?}
+    QC -->|yes| KC[Keep Cohere's text]
+    QC -->|no, words asked for| DR[Empty reply, X-Routed-Model: dropped]
+    E -->|yes| SC{Script of the letters}
+    SC -->|mostly Latin| FT{fastText}
+    FT -->|English| CE[Cohere reads it again, told en]
+    FT -->|other language, score under 0.6| CK[Cohere reads it too]
+    CK --> G{"Cohere text is English at 0.8+, 3+ words, confidence 0.8+?"}
+    G -->|yes| KC
+    G -->|no| KO[Keep omniASR's text]
+    FT -->|other language, sure| KO
+    SC -->|90%+ Arabic, fastText says Arabic| CA[Cohere reads it again, told ar]
+    SC -->|any other script| KO
+    CE --> KC
+    CA --> KC
+    KC --> NX[Script repair, then word alignment]
+    KO --> NX
 ```
 
 * Language detection works on the text, not the audio: the script of the letters omniASR wrote, plus fastText (a small text language identifier, `TEXT_LID`) for Latin and Arabic text.
@@ -279,6 +357,26 @@ $ curl -s http://127.0.0.1:8099/v1/transcribe -F file=@chunk.wav -F formats=docx
 | 502 | The first read of a chunk failed twice (one retry after 2 s): `code: "asr_failed"`, `retry_after_s: 30`. Or the English model failed on a chunk. |
 | 503 | No room on the GPU after every fallback (`code: "no_room"`, `state: "waiting_for_gpu"`, `retry_after_s: 600`), `word_timing=mms` without its model, or a plugin guard. |
 
+What a stage of a whole recording does when the GPU is full (the ladder):
+
+```mermaid
+flowchart LR
+    A[Stage runs] --> O{Out of GPU memory?}
+    O -->|no| OK[Done]
+    O -->|yes| R[Wait 10 s, retry]
+    R --> O2{Still out?}
+    O2 -->|no| OK
+    O2 -->|yes| SM{"Smaller setting or model configured?<br/>speakers: always"}
+    SM -->|yes| S[Run it smaller<br/>degraded: true]
+    SM -->|no| CPU{CPU model configured?}
+    S --> O3{Still out?}
+    O3 -->|no| OK
+    O3 -->|yes| CPU
+    CPU -->|yes| C[Run on the CPU<br/>degraded: true]
+    CPU -->|no| NR[503 no_room, retry_after_s 600<br/>chunks already read are kept]
+    C --> OK
+```
+
 * **Out of GPU memory.** The chunk routes answer 503 at once, so the caller decides when to try again. In a whole recording each stage climbs a ladder: retry after 10 s, then a smaller setting or model, then the CPU, then 503. Speaker turns step down by themselves (embedding batches of 4, then 1, then the CPU). Speech and translation take the smaller and CPU steps only when `ASR_SMALLER_MODEL`, `ASR_CPU_MODEL`, `TRANSLATE_SMALLER_MODEL` or `TRANSLATE_CPU_MODEL` name a model; otherwise they go from the retry to 503. Chunks already read are kept. `ladder` in the reply names the step each stage ended on; `degraded: true` means a smaller model or the CPU was used. Three out of memory errors on one stage within an hour set `fits: false` under `oom` in `/health`.
 * **Services that are down.** VAD down: an energy gate finds the speech. A dropped connection on a chunk or translation call is retried twice. A translation reply that loses its shape is split in halves and asked again.
 * **No fastText** (`TEXT_LID` unset): Latin text always counts as English, the Arabic route is off, and language labels in scripts that several languages share (Arabic, Cyrillic, Devanagari, Latin) are marked `lang_unsure`.
@@ -320,6 +418,36 @@ Tamil reads 8.5% here because these requests sent no `prefer_scripts`, so the Ta
 ## Plugins
 
 A plugin adds what belongs to one site: extra routes, extra reasons for `GET /idle`, and a guard that can refuse a job. It is a Python module with a `register(plugins)` function. Name it in `ROUTER_PLUGINS` and put its folder on `PYTHONPATH`.
+
+Where each hook acts on a request:
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant R as texzel-sr
+    participant P as Plugin
+    participant M as Model server
+    Note over R,P: At start, register(plugins) adds routes, idle checks and a job guard
+    C->>R: POST /v1/transcribe
+    R->>P: job guard(path)
+    alt guard refuses
+        P-->>R: (503, {"error": ...})
+        R-->>C: 503
+    else guard allows
+        P-->>R: None
+        R->>M: model calls
+        M-->>R: text
+        R-->>C: transcript
+    end
+    C->>R: GET /idle
+    R->>P: idle checks
+    P-->>R: "a render is running" or None
+    R-->>C: {idle, reasons, ...}
+    C->>R: GET /v1/your-route
+    R->>P: route handler(method, path, body, ctx)
+    P-->>R: (status, object)
+    R-->>C: reply
+```
 
 The maintainers' own deployment uses a plugin to share one GPU with an image renderer: it adds routes that open and close a GPU lease, reports an open lease in `/idle`, and refuses speech jobs while the lease is open. This smaller example does the same with a flag file. Save it as `render_guard.py`:
 
@@ -379,11 +507,42 @@ Texzel is a self-hosted voice recorder system: you wear a small recorder, and yo
 
 texzel-sr is its speech step:
 
+```mermaid
+flowchart LR
+    subgraph Wear["On the body"]
+        FW["Recorder firmware<br/>texzel-fw"]
+    end
+    subgraph Phone["Phone and desktop"]
+        APP["Relay app<br/>texzel-app"]
+        TRAY["Desktop tray<br/>texzel-tray"]
+    end
+    subgraph Server["Your server"]
+        SRV["Texzel server<br/>recordings, search, Ask, voices, web UI, API"]
+        EXT["Extensions<br/>built with texzel-ext"]
+        RT["Extension sandbox<br/>texzel-rt"]
+        VE["Voice prints<br/>texzel-ve"]
+    end
+    subgraph GPU["GPU box (can be the same machine)"]
+        SR["Speech router<br/>texzel-sr"]
+        TRL["Tamil correction<br/>texzel-trl"]
+        MS["Model stack<br/>texzel-ms: llama-swap and the models"]
+    end
+    PROTO[["Device protocol<br/>texzel-proto"]]
+    FW -->|Bluetooth, sealed audio| APP
+    APP -->|HTTPS| SRV
+    TRAY -->|HTTPS| SRV
+    SRV --> RT --> EXT
+    SRV --> VE
+    SRV -->|HTTP| SR
+    SR --> TRL
+    SR -->|HTTP| MS
+    PROTO -.-> FW
+    PROTO -.-> APP
+    PROTO -.-> SRV
+    style SR fill:#E5482B,color:#fff,stroke:#E5482B
 ```
-recorder ──▶ phone app ──▶ Texzel server ──▶ texzel-sr ──▶ texzel-ms (models behind llama-swap)
-                                                │
-                                                └─ texzel-trl: Tamil script repair
-```
+
+The highlighted box is this repository. Dotted lines mean "shares the format": the firmware, the app and the server all speak the device protocol.
 
 | Repository | What it is |
 |---|---|

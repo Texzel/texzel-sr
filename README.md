@@ -2,14 +2,14 @@
 
 A FastAPI server (run by uvicorn) that puts one OpenAI style speech-to-text API in front of several self-hosted models and chooses the model for each piece of audio by its language.
 
-**The problem.** Self-hosted speech-to-text models each have a strength:
+**The problem:** Self-hosted speech-to-text models each have a strength:
 
 * **omniASR** (Meta's open multilingual model) reads more than 1,600 languages, but is weaker at English.
 * **Cohere Transcribe** (Cohere's open model) reads English and Arabic well, but not Tamil.
 
 Your apps should not have to know which model to call for which audio.
 
-**What texzel-sr does.** It takes audio on one API and, for each chunk (a piece of audio of at most 12 s):
+**What texzel-sr does:** It takes audio on one API and, for each chunk (a piece of audio of at most 12 s):
 
 1. sends it to the multilingual model first;
 2. has the English model read it again when the text is English or Arabic;
@@ -18,19 +18,19 @@ Your apps should not have to know which model to call for which audio.
 
 For a whole recording it also cuts the audio at pauses, asks a speaker model (pyannote) who spoke when, and asks a language model (Google's Gemma) for an English translation.
 
-**What it needs.** texzel-sr runs no model itself. It calls the models over HTTP through llama-swap, a proxy that starts and stops model servers on demand. In Texzel that model server is [texzel-ms](https://github.com/Texzel/texzel-ms), the GPU model stack (coming soon); until then you supply your own (see "What the router calls").
+**What it needs:** texzel-sr runs no model itself. It calls the models over HTTP through llama-swap, a proxy that starts and stops model servers on demand. In Texzel that model server is [texzel-ms](https://github.com/Texzel/texzel-ms), the GPU model stack. Any other server with the same routes works too (see "What the router calls").
 
-**Who it is for.** Developers who host their own speech models and want one endpoint for their apps.
+**Who it is for:** Developers who host their own speech models and want one endpoint for their apps.
 
 ## Highlights
 
-* **One API, the OpenAI form.** `POST /v1/audio/transcriptions` takes the same fields as OpenAI's transcription API. Headers say which language was seen (`X-Detected-Language`) and which model answered (`X-Routed-Model`).
-* **No language hint needed.** Every chunk is read by omniASR first; English and Arabic text is read again by Cohere Transcribe. Measured CER (character error rate) through the router: 1.7% English, 2.9% Arabic (2026-12-09, RTX 3060 12 GB, see Performance).
-* **A time on every word.** Forced alignment on omniASR's 20 ms frames, for every language. Each word also has padded cut points for editing audio.
-* **Whole recordings in one call.** `POST /v1/transcribe` returns text, timed segments, txt, srt and vtt, plus speaker turns and an English translation on request.
-* **Script repair.** Tamil written in Malayalam, Telugu or Kannada letters is rewritten in Tamil script with [texzel-trl](https://github.com/Texzel/texzel-trl).
-* **A full GPU is not a lost job.** Retry, then a smaller model, then the CPU, then HTTP 503 with `retry_after_s`. A failed read is never answered as an empty 200.
-* **Documented contract.** Each reply shape is a JSON Schema in `contract/`. The OpenAPI page is at `/docs`. The test suite runs with no model and no GPU.
+* **One API, the OpenAI form:** `POST /v1/audio/transcriptions` takes the same fields as OpenAI's transcription API. Headers say which language was seen (`X-Detected-Language`) and which model answered (`X-Routed-Model`).
+* **No language hint needed:** Every chunk is read by omniASR first; English and Arabic text is read again by Cohere Transcribe. Measured CER (character error rate) through the router: 1.7% English, 2.9% Arabic (2026-12-09, RTX 3060 12 GB, see Performance).
+* **A time on every word:** Forced alignment on omniASR's 20 ms frames, for every language. Each word also has padded cut points for editing audio.
+* **Whole recordings in one call:** `POST /v1/transcribe` returns text, timed segments, txt, srt and vtt, plus speaker turns and an English translation on request.
+* **Script repair:** Tamil written in Malayalam, Telugu or Kannada letters is rewritten in Tamil script with [texzel-trl](https://github.com/Texzel/texzel-trl).
+* **A full GPU is not a lost job:** Retry, then a smaller model, then the CPU, then HTTP 503 with `retry_after_s`. A failed read is never answered as an empty 200.
+* **Documented contract:** Each reply shape is a JSON Schema in `contract/`. The OpenAPI page is at `/docs`. The test suite runs with no model and no GPU.
 
 ## Quick start
 
@@ -82,7 +82,7 @@ curl -s http://127.0.0.1:8099/v1/transcribe -F file=@talk.mp3 -F formats=txt,srt
 
 If you run the router itself as a llama-swap model with the id `auto`, clients reach it at `http://<llama-swap host>:8090/upstream/auto`.
 
-**Optional: text language ID.** Without fastText the router treats all Latin text as English (see Failure behaviour). To turn it on, install it and download `lid.176.ftz` from the [fastText language identification page](https://fasttext.cc/docs/en/language-identification.html), then give its path. The package builds on Python 3.12; it did not build on Python 3.13 or 3.14 on Linux when we tried (2026-12-10). Replace the path with yours:
+**Optional: text language ID:** Without fastText the router treats all Latin text as English (see Failure behaviour). To turn it on, install it and download `lid.176.ftz` from the [fastText language identification page](https://fasttext.cc/docs/en/language-identification.html), then give its path. The package builds on Python 3.12; it did not build on Python 3.13 or 3.14 on Linux when we tried (2026-12-10). Replace the path with yours:
 
 ```
 pip install fasttext-wheel
@@ -358,7 +358,7 @@ Settings are environment variables, read when the router starts (`WORD_TIMING`, 
 
 ### What the router calls
 
-The models are not part of this repository. texzel-sr is meant to be paired with a model server; in Texzel that is [texzel-ms](https://github.com/Texzel/texzel-ms) (coming soon), which serves these models behind llama-swap. Any server works if it answers these routes under `SWAP_URL`:
+The models are not part of this repository. texzel-sr is meant to be paired with a model server; in Texzel that is [texzel-ms](https://github.com/Texzel/texzel-ms), which serves these models behind llama-swap. Any server works if it answers these routes under `SWAP_URL`:
 
 | Route | Used for |
 |---|---|
@@ -409,30 +409,30 @@ flowchart LR
     C --> OK
 ```
 
-* **Out of GPU memory.**
+* **Out of GPU memory:**
   * The chunk routes answer 503 at once, so the caller decides when to try again.
   * In a whole recording each stage climbs the ladder above: retry after 10 s, then a smaller setting or model, then the CPU, then 503. Chunks already read are kept.
   * Speaker turns step down by themselves (embedding batches of 4, then 1, then the CPU).
   * Speech and translation take the smaller and CPU steps only when `ASR_SMALLER_MODEL`, `ASR_CPU_MODEL`, `TRANSLATE_SMALLER_MODEL` or `TRANSLATE_CPU_MODEL` name a model. Otherwise they go from the retry straight to 503.
   * In the reply, `ladder` names the step each stage ended on, and `degraded: true` means a smaller model or the CPU was used.
   * Three out of memory errors on one stage within an hour set `fits: false` under `oom` in `/health`.
-* **Services that are down.** VAD down: an energy gate finds the speech. A dropped connection on a chunk or translation call is retried twice. A translation reply that loses its shape is split in halves and asked again.
+* **Services that are down:** VAD down: an energy gate finds the speech. A dropped connection on a chunk or translation call is retried twice. A translation reply that loses its shape is split in halves and asked again.
 * **No fastText** (`TEXT_LID` unset): Latin text always counts as English, the Arabic route is off, and language labels in scripts that several languages share (Arabic, Cyrillic, Devanagari, Latin) are marked `lang_unsure`.
-* **Unknown routes.** Any `GET` to an unknown path answers 200 `{"status":"ok"}`, as older health checks expect. An unknown `POST` or `DELETE` is 404.
-* **No authentication and no TLS.** The router listens on `127.0.0.1` by default. Put a proxy in front of it before you expose it.
-* **Everything in memory.** Uploads are read whole into memory, with no size limit. Running jobs live in the process, so a restart loses them. Each request runs in its own thread, up to 1,024 at once.
-* **No model configuration yet.** This repository has no ready made llama-swap configuration for the models. Until texzel-ms is published, you write the model entries yourself, to the routes under "What the router calls".
-* **One process, shared state.** The Tamil script repair counts the last 90 s of chunks across all callers, not per caller.
-* **Accuracy follows the models.** Sinhala is read at 61% CER (see Performance). The router cannot do better than the model it routes to.
+* **Unknown routes:** Any `GET` to an unknown path answers 200 `{"status":"ok"}`, as older health checks expect. An unknown `POST` or `DELETE` is 404.
+* **No authentication and no TLS:** The router listens on `127.0.0.1` by default. Put a proxy in front of it before you expose it.
+* **Everything in memory:** Uploads are read whole into memory, with no size limit. Running jobs live in the process, so a restart loses them. Each request runs in its own thread, up to 1,024 at once.
+* **Model configuration lives elsewhere:** This repository has no llama-swap configuration for the models. [texzel-ms](https://github.com/Texzel/texzel-ms) ships one; with another server, you write the model entries yourself, to the routes under "What the router calls".
+* **One process, shared state:** The Tamil script repair counts the last 90 s of chunks across all callers, not per caller.
+* **Accuracy follows the models:** Sinhala is read at 61% CER (see Performance). The router cannot do better than the model it routes to.
 * `ROUTER_SETTINGS` needs `tomllib` (Python 3.11); on Python 3.10 it is ignored.
 
 ## Performance
 
 Measured by the maintainers on one NVIDIA RTX 3060 12 GB, with the router behind llama-swap. Models: omniASR CTC 3B and Cohere Transcribe 2, both quantized to about 4 bits per weight (Q4), Gemma 4 E4B for translation and pyannote community-1 for speakers. The raw results are in the maintainers' deployment notes, which are not public yet.
 
-**Latency, 2026-12-10.** A 3 s English chunk took about 8 to 9 s cold (models loading) and about 1.35 s warm. A `/v1/transcribe` call on a 3 s clip returned word times.
+**Latency, 2026-12-10:** A 3 s English chunk took about 8 to 9 s cold (models loading) and about 1.35 s warm. A `/v1/transcribe` call on a 3 s clip returned word times.
 
-**Accuracy, 2026-12-09.** Clips from public speech datasets (FLEURS for English, Arabic and Tamil, OpenSLR for Sinhala, about 50 each) through the live router's chunk route. Mixes are such clips joined into one file, so the language changes inside it.
+**Accuracy, 2026-12-09:** Clips from public speech datasets (FLEURS for English, Arabic and Tamil, OpenSLR for Sinhala, about 50 each) through the live router's chunk route. Mixes are such clips joined into one file, so the language changes inside it.
 
 | | All | English | Arabic | Tamil | Sinhala | Mixes |
 |---|---|---|---|---|---|---|
@@ -441,7 +441,7 @@ Measured by the maintainers on one NVIDIA RTX 3060 12 GB, with the router behind
 
 Tamil reads 8.5% here because these requests sent no `prefer_scripts`, so the Tamil script repair was off.
 
-**Against faster-whisper large-v3, 2026-11-24.** The same machine and clips, the router with Cohere Transcribe 1 at the time. The texzel-sr runs had translation on, which adds to their wall time. The rows for public clips come from the benchmark's own copy of the routing rules, which also applied the Tamil script repair; the rows for mixes and for wall time went through the router itself.
+**Against faster-whisper large-v3, 2026-11-24:** The same machine and clips, the router with Cohere Transcribe 1 at the time. The texzel-sr runs had translation on, which adds to their wall time. The rows for public clips come from the benchmark's own copy of the routing rules, which also applied the Tamil script repair; the rows for mixes and for wall time went through the router itself.
 
 | | faster-whisper large-v3 | texzel-sr |
 |---|---|---|
@@ -591,7 +591,7 @@ The highlighted box is this repository. Dotted lines mean "shares the format": t
 |---|---|
 | [texzel-trl](https://github.com/Texzel/texzel-trl) | Tamil transliteration correction, used by the script repair |
 | texzel-sr (this one) | Speech router |
-| [texzel-ms](https://github.com/Texzel/texzel-ms) | GPU model stack: serves the models texzel-sr calls (coming soon) |
+| [texzel-ms](https://github.com/Texzel/texzel-ms) | GPU model stack: serves the models texzel-sr calls |
 | [texzel-ext](https://github.com/Texzel/texzel-ext) | Extension kit (coming soon) |
 | [texzel-proto](https://github.com/Texzel/texzel-proto) | Device protocol (coming soon) |
 | [texzel-ve](https://github.com/Texzel/texzel-ve) | Voice prints (coming soon) |

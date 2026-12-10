@@ -2,7 +2,7 @@
 
 A FastAPI server (run by uvicorn) that puts one OpenAI style speech-to-text API in front of several self-hosted models and chooses the model for each piece of audio by its language.
 
-Self-hosted speech-to-text models each have a strength. omniASR, Meta's open multilingual model, reads more than 1,600 languages but is weaker at English. Cohere Transcribe, Cohere's open model, reads English and Arabic well but not Tamil. texzel-sr takes audio on one API, sends each chunk (a piece of audio of at most 12 s) to the multilingual model first, has the English model read it again when the text is English or Arabic, repairs text written in the wrong script (writing system, such as Tamil written in Malayalam letters), and gives every word a start and end time. For a whole recording it also cuts the audio at pauses, asks a speaker model (pyannote) who spoke when, and asks a language model (Google's Gemma) for an English translation. It runs no model itself, so it must be paired with a server that serves the models: it calls them over HTTP through llama-swap, a proxy that starts and stops model servers on demand. In Texzel that server is texzel-ms, the GPU model stack (coming soon); until then you supply your own (see "What the router calls"). It is for developers who host their own speech models and want one endpoint for their apps.
+Self-hosted speech-to-text models each have a strength. omniASR, Meta's open multilingual model, reads more than 1,600 languages but is weaker at English. Cohere Transcribe, Cohere's open model, reads English and Arabic well but not Tamil. texzel-sr takes audio on one API, sends each chunk (a piece of audio of at most 12 s) to the multilingual model first, has the English model read it again when the text is English or Arabic, repairs text written in the wrong script (writing system, such as Tamil written in Malayalam letters), and gives every word a start and end time. For a whole recording it also cuts the audio at pauses, asks a speaker model (pyannote) who spoke when, and asks a language model (Google's Gemma) for an English translation. It runs no model itself, so it must be paired with a server that serves the models: it calls them over HTTP through llama-swap, a proxy that starts and stops model servers on demand. In Texzel that server is [texzel-ms](https://github.com/Texzel/texzel-ms), the GPU model stack (coming soon); until then you supply your own (see "What the router calls"). It is for developers who host their own speech models and want one endpoint for their apps.
 
 ## Highlights
 
@@ -326,7 +326,7 @@ Settings are environment variables, read when the router starts (`WORD_TIMING`, 
 
 ### What the router calls
 
-The models are not part of this repository. texzel-sr is meant to be paired with a model server; in Texzel that is texzel-ms (coming soon), which serves these models behind llama-swap. Any server works if it answers these routes under `SWAP_URL`:
+The models are not part of this repository. texzel-sr is meant to be paired with a model server; in Texzel that is [texzel-ms](https://github.com/Texzel/texzel-ms) (coming soon), which serves these models behind llama-swap. Any server works if it answers these routes under `SWAP_URL`:
 
 | Route | Used for |
 |---|---|
@@ -548,11 +548,11 @@ The highlighted box is this repository. Dotted lines mean "shares the format": t
 |---|---|
 | [texzel-trl](https://github.com/Texzel/texzel-trl) | Tamil transliteration correction, used by the script repair |
 | texzel-sr (this one) | Speech router |
-| texzel-ms | GPU model stack: serves the models texzel-sr calls (coming soon) |
-| texzel-ext | Extension kit (coming soon) |
-| texzel-proto | Device protocol (coming soon) |
-| texzel-ve | Voice prints (coming soon) |
-| texzel-rt | Extension sandbox (coming soon) |
+| [texzel-ms](https://github.com/Texzel/texzel-ms) | GPU model stack: serves the models texzel-sr calls (coming soon) |
+| [texzel-ext](https://github.com/Texzel/texzel-ext) | Extension kit (coming soon) |
+| [texzel-proto](https://github.com/Texzel/texzel-proto) | Device protocol (coming soon) |
+| [texzel-ve](https://github.com/Texzel/texzel-ve) | Voice prints (coming soon) |
+| [texzel-rt](https://github.com/Texzel/texzel-rt) | Extension sandbox (coming soon) |
 
 You can use texzel-sr without the rest of Texzel. It needs texzel-trl and a llama-swap (or a server with the same routes) with your models; any app that can call OpenAI's transcription API can use it.
 

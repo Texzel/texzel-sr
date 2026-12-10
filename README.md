@@ -131,7 +131,7 @@ Each word gets a start and end time, so an editor can cut the audio exactly at a
 
 ### 6. Speaker turns (on request)
 
-The `speakers` model (pyannote, diarization) returns who spoke when. Each word takes the speaker whose turn overlaps it most; a word in no turn takes the nearest turn.
+The `speakers` model (pyannote, diarization) returns who spoke when. Each word takes the speaker whose turn overlaps it most; a word in no turn takes the nearest turn within 1 s, otherwise it has no speaker.
 
 ### 7. Translation (on request)
 

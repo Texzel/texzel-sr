@@ -351,7 +351,7 @@ recorder ──▶ phone app ──▶ Texzel server ──▶ texzel-sr ──�
 
 | Repository | What it is |
 |---|---|
-| [texzel-trl](https://github.com/Texzel/texzel-trl) | Tamil transliteration, used by the script repair |
+| [texzel-trl](https://github.com/Texzel/texzel-trl) | Tamil transliteration correction, used by the script repair |
 | texzel-sr (this one) | Speech router |
 | texzel-ms | GPU model stack: serves the models texzel-sr calls (coming soon) |
 | texzel-ext | Extension kit (coming soon) |

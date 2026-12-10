@@ -1,6 +1,6 @@
 # texzel-sr: speech router
 
-An HTTP server that puts one OpenAI style speech-to-text API in front of several self-hosted models and chooses the model for each piece of audio by its language.
+A FastAPI server (run by uvicorn) that puts one OpenAI style speech-to-text API in front of several self-hosted models and chooses the model for each piece of audio by its language.
 
 Self-hosted speech-to-text models each have a strength. omniASR, Meta's open multilingual model, reads more than 1,600 languages but is weaker at English. Cohere Transcribe, Cohere's open model, reads English and Arabic well but not Tamil. texzel-sr takes audio on one API, sends each chunk (a piece of audio of at most 12 s) to the multilingual model first, has the English model read it again when the text is English or Arabic, repairs text written in the wrong script (writing system, such as Tamil written in Malayalam letters), and gives every word a start and end time. For a whole recording it also cuts the audio at pauses, asks a speaker model (pyannote) who spoke when, and asks a language model (Google's Gemma) for an English translation. It runs no model itself, so it must be paired with a server that serves the models: it calls them over HTTP through llama-swap, a proxy that starts and stops model servers on demand. In Texzel that server is texzel-ms, the GPU model stack (coming soon); until then you supply your own (see "What the router calls"). It is for developers who host their own speech models and want one endpoint for their apps.
 

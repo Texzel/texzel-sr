@@ -355,7 +355,7 @@ def test_the_decoder_reads_a_wav_with_pyav(tmp_path):
     assert len(a) == RATE and a.dtype == np.float32 and float(np.abs(a).max()) > 0.1
 
 
-# ---- a command line client (transcribe-remote.py of the box stack) against the same router ---------------------------------
+# ---- a command line client (transcribe-remote.py, the box client of texzel-ms) against the same router ---------------------------------
 # The client is not part of this package. Set TRANSCRIBE_CLIENT to its path to run these two tests; they skip without it.
 def load_client():
     import importlib.util

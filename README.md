@@ -2,9 +2,9 @@
 
 A FastAPI server (run by uvicorn) that puts one OpenAI style speech-to-text API in front of several self-hosted models and chooses the model for each piece of audio by its language.
 
-Self-hosted speech-to-text models each have a strength. omniASR (Meta's open multilingual model) reads more than 1,600 languages, but is weaker at English. Cohere Transcribe (Cohere's open model) reads English and Arabic well, but not Tamil. Your apps should not have to know which model to call for which audio.
+omniASR (Meta's open multilingual model) reads more than 1,600 languages but is weaker at English. Cohere Transcribe (Cohere's open model) reads English and Arabic well but not Tamil. An app that hosts both can send all its audio to texzel-sr and leave the choice of model to the router.
 
-texzel-sr takes audio on one API and, for each chunk (a piece of audio of at most 12 s):
+For each chunk (a piece of audio of at most 12 s) that arrives on the API, the router:
 
 1. sends it to the multilingual model first;
 2. has the English model read it again when the text is English or Arabic;
@@ -15,8 +15,6 @@ For a whole recording it also cuts the audio at pauses, asks a speaker model (py
 
 texzel-sr runs no model itself. It calls the models over HTTP through llama-swap, a proxy that starts and stops model servers on demand. In Texzel that model server is [texzel-ms](https://github.com/Texzel/texzel-ms), the GPU model stack. Any other server with the same routes works too (see "What the router calls").
 
-It is for developers who host their own speech models and want one endpoint for their apps.
-
 ## Highlights
 
 * The API has the OpenAI form. `POST /v1/audio/transcriptions` takes the same fields as OpenAI's transcription API. Headers say which language was seen (`X-Detected-Language`) and which model answered (`X-Routed-Model`).
@@ -24,7 +22,7 @@ It is for developers who host their own speech models and want one endpoint for 
 * Every word gets a time, for every language, from forced alignment on omniASR's 20 ms frames. Each word also has padded cut points for editing audio.
 * `POST /v1/transcribe` takes a whole recording in one call. It returns text, timed segments, txt, srt and vtt, plus speaker turns and an English translation on request.
 * Script repair rewrites Tamil written in Malayalam, Telugu or Kannada letters into Tamil script with [texzel-trl](https://github.com/Texzel/texzel-trl).
-* A full GPU is not a lost job. The router retries, then tries a smaller model, then the CPU, then answers HTTP 503 with `retry_after_s`. A failed read is never answered as an empty 200.
+* When the GPU is full, the router retries, then tries a smaller model, then the CPU, then answers HTTP 503 with `retry_after_s`. A failed read returns an error such as 502 `asr_failed`.
 * Each reply shape is a JSON Schema in `contract/`, and the OpenAPI page is at `/docs`. The test suite runs with no model and no GPU.
 
 ## Quick start
@@ -48,7 +46,7 @@ In a second terminal, ask it whether it is up and whether the models are free:
 curl -s http://127.0.0.1:8099/idle
 ```
 
-With no llama-swap running, this is the real reply:
+With no llama-swap running, the reply is:
 
 ```
 {"idle": false, "reasons": ["llama-swap does not answer"], "active": 0, "in_flight": {}}
@@ -370,7 +368,7 @@ The models are not part of this repository. texzel-sr is meant to be paired with
 
 ## Failure behaviour and limits
 
-Errors are JSON with an `error` message, and some add a `code`. These replies are real, from a router with no llama-swap behind it:
+Errors are JSON with an `error` message, and some add a `code`. These replies come from a router with no llama-swap behind it:
 
 ```
 $ curl -s http://127.0.0.1:8099/v1/audio/transcriptions -F model=auto -F file=@chunk.wav
@@ -538,7 +536,7 @@ curl -s http://127.0.0.1:8099/v1/render
 curl -s http://127.0.0.1:8099/v1/audio/transcriptions -F model=auto -F file=@chunk.wav
 ```
 
-The real replies:
+The replies are:
 
 ```
 {"rendering": true, "speech_requests": 0}
@@ -555,7 +553,7 @@ The real replies:
 
 Texzel is a self-hosted voice recorder system: you wear a small recorder, and your own server turns the day's audio into searchable text, summaries and notes. It works in English, Tamil, Sinhala and mixed speech.
 
-texzel-sr is its speech step:
+The Texzel server reaches texzel-sr over HTTP:
 
 ```mermaid
 flowchart LR

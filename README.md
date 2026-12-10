@@ -2,7 +2,7 @@
 
 A FastAPI server (run by uvicorn) that puts one OpenAI style speech-to-text API in front of several self-hosted models and chooses the model for each piece of audio by its language.
 
-omniASR (Meta's open multilingual model) reads more than 1,600 languages but is weaker at English. Cohere Transcribe (Cohere's open model) reads English and Arabic well but not Tamil. An app that hosts both can send all its audio to texzel-sr and leave the choice of model to the router.
+omniASR (Meta's open multilingual model) reads more than 1,600 languages but is weaker at English. Cohere Transcribe (Cohere's open model) reads English and Arabic well but not Tamil. If you host both, your apps send all audio to texzel-sr and the router picks the model.
 
 For each chunk (a piece of audio of at most 12 s) that arrives on the API, the router:
 
@@ -22,7 +22,7 @@ texzel-sr runs no model itself. It calls the models over HTTP through llama-swap
 * Every word gets a time, for every language, from forced alignment on omniASR's 20 ms frames. Each word also has padded cut points for editing audio.
 * `POST /v1/transcribe` takes a whole recording in one call. It returns text, timed segments, txt, srt and vtt, plus speaker turns and an English translation on request.
 * Script repair rewrites Tamil written in Malayalam, Telugu or Kannada letters into Tamil script with [texzel-trl](https://github.com/Texzel/texzel-trl).
-* When the GPU is full, the router retries, then tries a smaller model, then the CPU, then answers HTTP 503 with `retry_after_s`. A failed read returns an error such as 502 `asr_failed`.
+* When the GPU is full, the router retries, then tries a smaller model, then the CPU, then answers HTTP 503 with `retry_after_s`. A failed read returns an error such as 502 `asr_failed`, never an empty transcript with HTTP 200.
 * Each reply shape is a JSON Schema in `contract/`, and the OpenAPI page is at `/docs`. The test suite runs with no model and no GPU.
 
 ## Quick start

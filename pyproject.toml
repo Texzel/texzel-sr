@@ -43,3 +43,7 @@ packages = ["src/texzel_sr"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]
+
+# texzel-trl is not on PyPI yet: uv (tests and CI) takes it from its public release tag.
+[tool.uv.sources]
+texzel-trl = { git = "https://github.com/Texzel/texzel-trl", tag = "v0.1.0" }

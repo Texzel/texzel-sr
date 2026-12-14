@@ -604,10 +604,10 @@ The highlighted box is this repository. Dotted lines mean "shares the format": t
 | [texzel-trl](https://github.com/Texzel/texzel-trl) | Tamil transliteration correction, used by the script repair |
 | texzel-sr (this one) | Speech router |
 | [texzel-ms](https://github.com/Texzel/texzel-ms) | GPU model stack: serves the models texzel-sr calls |
-| [texzel-ext](https://github.com/Texzel/texzel-ext) | Extension kit (coming soon) |
-| [texzel-proto](https://github.com/Texzel/texzel-proto) | Device protocol (coming soon) |
-| [texzel-ve](https://github.com/Texzel/texzel-ve) | Voice prints (coming soon) |
-| [texzel-rt](https://github.com/Texzel/texzel-rt) | Extension sandbox (coming soon) |
+| [texzel-ext](https://github.com/Texzel/texzel-ext) | Extension SDK |
+| [texzel-extensions](https://github.com/Texzel/texzel-extensions) | The official extensions |
+| [texzel-proto](https://github.com/Texzel/texzel-proto) | Device protocol |
+| [texzel-fw](https://github.com/Texzel/texzel-fw) | Firmware for wearable recorders |
 
 You can use texzel-sr without the rest of Texzel. It needs texzel-trl and a llama-swap (or a server with the same routes) with your models; any app that can call OpenAI's transcription API can use it.
 

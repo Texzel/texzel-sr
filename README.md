@@ -15,6 +15,13 @@ For a whole recording it also cuts the audio at pauses, asks a speaker model (py
 
 texzel-sr runs no model itself. It calls the models over HTTP through llama-swap, a proxy that starts and stops model servers on demand. In Texzel that model server is [texzel-ms](https://github.com/Texzel/texzel-ms), the GPU model stack. Any other server with the same routes works too (see "What the router calls").
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/router-dark.png">
+    <img src="docs/img/router-light.png" alt="An app sends audio to texzel-sr. The router sends each piece to omniASR first, has Cohere Transcribe read English and Arabic again, repairs the script, and for a whole recording also uses Silero VAD, pyannote and Gemma." width="90%">
+  </picture>
+</p>
+
 ## Highlights
 
 * The API has the OpenAI form. `POST /v1/audio/transcriptions` takes the same fields as OpenAI's transcription API. Headers say which language was seen (`X-Detected-Language`) and which model answered (`X-Routed-Model`).
